@@ -1,0 +1,104 @@
+# PySpark wheel build steps, uploaded by dispatch.sh when Language = Python.
+# Copy of the `[spark] PySpark Wheel Build` pipeline steps, plus the language tag and a fetch of the builder
+# from branch pyspark-build-tool (tools/pyspark_build/ is not on this branch).
+# `$$` is Buildkite's escape for a literal `$`.
+
+steps:
+  - input: ":python: [PYTHON] PySpark Wheel Build Parameters"
+    key: "build-params"
+    fields:
+      - text: "Spark Version"
+        key: "spark-version"
+        hint: "Upstream Apache Spark version tag (e.g. 4.0.0)"
+        required: true
+      - text: "Affirm Version"
+        key: "affirm-version"
+        hint: "Affirm suffix (e.g. dev1, 1). Productive versions (integers) require a VERSIONS.md entry."
+        required: true
+      - text: "Apply Commit SHA"
+        key: "apply-commit"
+        hint: "Full SHA of the Affirm/spark commit containing all Affirm changes"
+        required: true
+      - text: "Base Image Override"
+        key: "base-image"
+        hint: "Optional. Override the Docker base image for a different Python version (e.g. 448435121187.dkr.ecr.us-east-1.amazonaws.com/affirm-base-py:1.0.0-py3.12-jammy-rc.1). Leave empty for default (Python 3.9)."
+        required: false
+      - text: "Java Version"
+        key: "java-version"
+        hint: "Optional. Java major version as an integer (e.g. 17, 21). Leave empty for default (17)."
+        required: false
+
+  - wait
+
+  - label: ":python: [PYTHON] Build PySpark Wheels & Upload to Artifactory"
+    key: "build-and-upload"
+    command: |
+      set -euo pipefail
+
+      SPARK_VERSION=$$(buildkite-agent meta-data get "spark-version")
+      AFFIRM_VERSION=$$(buildkite-agent meta-data get "affirm-version")
+      APPLY_COMMIT=$$(buildkite-agent meta-data get "apply-commit")
+      BASE_IMAGE=$$(buildkite-agent meta-data get "base-image" --default "")
+      JAVA_VERSION=$$(buildkite-agent meta-data get "java-version" --default "")
+
+      echo "--- :git: Fetching the PySpark builder from pyspark-build-tool"
+      git fetch --depth 1 origin pyspark-build-tool
+      git checkout FETCH_HEAD -- tools/pyspark_build
+
+      echo "--- :docker: Building pyspark-builder image"
+      BUILD_ARGS=""
+      if [ -n "$$BASE_IMAGE" ]; then
+        BUILD_ARGS="$$BUILD_ARGS --build-arg BASE_IMAGE=$$BASE_IMAGE"
+        echo "Using custom base image: $$BASE_IMAGE"
+      else
+        echo "Using default base image (Python 3.9)"
+      fi
+      if [ -n "$$JAVA_VERSION" ]; then
+        BUILD_ARGS="$$BUILD_ARGS --build-arg JAVA_VERSION=$$JAVA_VERSION"
+        echo "Using Java version: $$JAVA_VERSION"
+      else
+        echo "Using default Java version (17)"
+      fi
+
+      docker build $$BUILD_ARGS -t pyspark-builder:latest tools/pyspark_build/
+
+      echo "--- :package: Running PySpark wheel build and Artifactory upload"
+      echo "Spark version: $$SPARK_VERSION"
+      echo "Affirm version: $$AFFIRM_VERSION"
+      echo "Apply commit: $$APPLY_COMMIT"
+
+      docker run --rm \
+        -v /tmp/pyspark-dist:/build/dist \
+        -e GIT_USER_EMAIL="buildkite@affirm.com" \
+        -e GIT_USER_NAME="buildkite" \
+        -e ARTIFACTORY_USER \
+        -e ARTIFACTORY_TOKEN \
+        -e REPO_URL="https://affirmprod.jfrog.io/artifactory/api/pypi/pypi-local" \
+        -e GITHUB_TOKEN \
+        pyspark-builder:latest \
+        --spark-version "$$SPARK_VERSION" \
+        --affirm-version "$$AFFIRM_VERSION" \
+        --apply-commit "$$APPLY_COMMIT" \
+        --upload
+
+      echo "--- :white_check_mark: Wheels built and uploaded"
+      ls -lh /tmp/pyspark-dist/*.whl 2>/dev/null || true
+    timeout_in_minutes: 90
+    agents:
+      queue: default
+    plugins:
+      - seek-oss/aws-sm#v2.4.1:
+          env:
+            ARTIFACTORY_USER:
+              json-key: ".BUILDKITE_ARTIFACTORY_USER"
+              secret-id: "buildkite/artifactory/pypi-local-writer"
+            ARTIFACTORY_TOKEN:
+              json-key: ".BUILDKITE_ARTIFACTORY_PASSWORD"
+              secret-id: "buildkite/artifactory/pypi-local-writer"
+            GITHUB_TOKEN:
+              json-key: ".GITHUB_API_KEY"
+              secret-id: "buildkite/github/api-key"
+      - ecr#v2.7.0:
+          login: true
+          account-ids: "998571911837,448435121187"
+          region: "us-east-1"
