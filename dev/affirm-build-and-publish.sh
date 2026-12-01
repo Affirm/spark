@@ -159,6 +159,8 @@ curl_auth_config() {
 
 upload() {
   local file base url sha1 sha256 size code
+  # fail fast, before hashing a >1 GB file or touching the network
+  if [ "$DO_UPLOAD" = 1 ] && [ -z "${ARTIFACTORY_TOKEN:-}" ]; then die "--upload needs ARTIFACTORY_TOKEN in the environment"; fi
   file="$TARBALL"; base="$(basename "$file")"
   url="$ARTIFACTORY_URL/$ARTIFACTORY_PATH/$base"
   sha1="$(sha_of 1 "$file")"; sha256="$(sha_of 256 "$file")"
