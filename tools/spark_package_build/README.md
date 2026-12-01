@@ -54,9 +54,11 @@ Java: 8 for Spark 3.5.x (a Java 11 build produced `InvalidClassException: Serial
 
 ## Buildkite (the normal way)
 
-The steps, input fields and secrets live in the Buildkite pipeline settings, not in this repo (same as the PySpark
-pipeline). The pipeline builds this folder's image, runs it with the three inputs, and injects the secrets and the
-Artifactory and Maven mirror URLs as environment variables. Pipeline setup notes are kept internally.
+The pipeline is titled `[KOTLIN] Spark Package Build`. A reference copy of its steps is in `pipeline.yml` (this
+folder). It builds this folder's image, runs it with the inputs, and injects the secrets and the Artifactory and Maven
+mirror URLs as environment variables. Secrets live in Buildkite, never in the file. Each build sets the metadata key
+`language=kotlin` and an annotation, so Kotlin builds can be told apart from PySpark ones. To make the pipeline read
+the file, set its steps to `buildkite-agent pipeline upload tools/spark_package_build/pipeline.yml`.
 
 ## Run the image by hand (debugging, or before the pipeline exists)
 
