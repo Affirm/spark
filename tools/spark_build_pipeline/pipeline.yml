@@ -1,0 +1,32 @@
+# Buildkite pipeline: [spark] Spark Package Build (Python or Kotlin)
+#
+# Entry point of the combined pipeline. First screen asks for the language, then dispatch.sh uploads the
+# language-specific steps:
+#   Python -> python.yml                          (PySpark wheels, builder fetched from branch pyspark-build-tool)
+#   Kotlin -> ../spark_package_build/pipeline.yml (Spark .tgz for `spark_package`)
+# The two builders stay separate; only this front door is shared.
+#
+# Set the Buildkite pipeline's steps to:
+#   steps:
+#     - command: buildkite-agent pipeline upload tools/spark_build_pipeline/pipeline.yml
+
+steps:
+  - input: ":spark: Which Spark build?"
+    key: "language-select"
+    fields:
+      - select: "Language"
+        key: "language"
+        required: true
+        options:
+          - label: "Python (PySpark wheels)"
+            value: "python"
+          - label: "Kotlin (Spark package .tgz)"
+            value: "kotlin"
+
+  - wait
+
+  - label: ":arrow_right: Dispatch to the selected build"
+    key: "dispatch"
+    command: tools/spark_build_pipeline/dispatch.sh
+    agents:
+      queue: default
