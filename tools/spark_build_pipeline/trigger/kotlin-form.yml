@@ -1,0 +1,44 @@
+# Parameters form for the Kotlin Spark package build, then the step that triggers the child build.
+# Same fields as tools/spark_package_build/pipeline.yml.
+
+steps:
+  - input: ":kotlin: [KOTLIN] Spark Package Build Parameters"
+    key: "build-params"
+    fields:
+      - text: "Spark Version"
+        key: "spark-version"
+        hint: "Upstream Apache Spark version (e.g. 3.5.1). The commit must descend from tag v<version>."
+        required: true
+      - text: "Affirm Version"
+        key: "affirm-version"
+        hint: "Suffix of spark-<version>-bin-hadoop3-affirm.<suffix>.tgz (e.g. dev2, 6). Published names are permanent."
+        required: true
+      - text: "Commit SHA"
+        key: "commit"
+        hint: "Full 40-character SHA of the Affirm/spark commit to build, checked out as-is"
+        required: true
+      - select: "Upload to Artifactory?"
+        key: "upload"
+        default: "no"
+        required: true
+        options:
+          - label: "No, dry run (build only)"
+            value: "no"
+          - label: "Yes, publish"
+            value: "yes"
+      - text: "Java Version"
+        key: "java-version"
+        hint: "Optional. Default: 8 for Spark 3.x, 21 for Spark 4.x."
+        required: false
+      - text: "Maven Flags Override"
+        key: "mvn-flags"
+        hint: "Optional. Default depends on the Spark major version."
+        required: false
+
+  - wait
+
+  - label: ":kotlin: Trigger the Kotlin build"
+    key: "trigger-child"
+    command: tools/spark_build_pipeline/trigger/trigger-child.sh
+    agents:
+      queue: default

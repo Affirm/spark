@@ -1,0 +1,71 @@
+# Build-only steps for the child pipeline of the trigger variant (no input form). The parent triggers this
+# pipeline with the answers in build metadata, using the same keys as tools/spark_package_build/pipeline.yml:
+# spark-version, affirm-version, commit, upload, java-version (optional), mvn-flags (optional).
+#
+# Child pipeline steps:
+#   steps:
+#     - command: buildkite-agent pipeline upload tools/spark_package_build/build-steps.yml
+# `$$` is Buildkite's escape for a literal `$` in uploaded pipeline YAML.
+
+env:
+  ARTIFACTORY_BASE: "https://affirmprod.jfrog.io/artifactory"
+  TARGET_REPO_PATH: "generic-local/affirm-spark"
+  MAVEN_MIRROR_URL: "https://maven-release.affirm-build.com/artifactory/libs-release/"
+
+steps:
+  - label: ":kotlin: [KOTLIN] Build Spark package (and upload if selected)"
+    key: "build-and-upload"
+    command: |
+      set -euo pipefail
+
+      SPARK_VERSION=$$(buildkite-agent meta-data get "spark-version")
+      AFFIRM_VERSION=$$(buildkite-agent meta-data get "affirm-version")
+      COMMIT=$$(buildkite-agent meta-data get "commit")
+      UPLOAD=$$(buildkite-agent meta-data get "upload")
+      JAVA_VERSION=$$(buildkite-agent meta-data get "java-version" --default "")
+      MVN_FLAGS=$$(buildkite-agent meta-data get "mvn-flags" --default "")
+
+      buildkite-agent annotate --style info --context "build-info" \
+        "**[KOTLIN]** Spark $$SPARK_VERSION affirm.$$AFFIRM_VERSION from \`$${COMMIT:0:12}\` (upload: $$UPLOAD)"
+
+      if [ -z "$$JAVA_VERSION" ]; then
+        case "$$SPARK_VERSION" in
+          3.*) JAVA_VERSION=8 ;;
+          4.*) JAVA_VERSION=21 ;;
+          *) echo "No default Java for Spark $$SPARK_VERSION; set Java Version"; exit 1 ;;
+        esac
+      fi
+
+      IMAGE="spark-package-builder:$$BUILDKITE_BUILD_ID"
+      OUT="/tmp/spark-package-$$BUILDKITE_BUILD_ID"
+      mkdir -p "$$OUT"
+      cleanup() { docker run --rm -v "$$OUT":/build/dist --entrypoint sh "$$IMAGE" -c 'rm -rf /build/dist/*' || true; rm -rf "$$OUT" || true; docker rmi "$$IMAGE" || true; }
+      trap cleanup EXIT
+
+      echo "--- :docker: Building builder image (Java $$JAVA_VERSION)"
+      docker build --build-arg JAVA_VERSION="$$JAVA_VERSION" -t "$$IMAGE" tools/spark_package_build/
+
+      ARGS=(--spark-version "$$SPARK_VERSION" --affirm-version "$$AFFIRM_VERSION" --commit "$$COMMIT")
+      if [ -n "$$MVN_FLAGS" ]; then ARGS+=(--mvn-flags "$$MVN_FLAGS"); fi
+
+      if [ "$$UPLOAD" = "yes" ]; then
+        ARGS+=(--upload)
+        export ARTIFACTORY_TOKEN="$$(buildkite-agent secret get ARTIFACTORY_TOKEN)"
+        echo "--- :package: Building the Spark package and uploading it"
+      else
+        echo "--- :package: Building the Spark package (dry run)"
+      fi
+      docker run --rm \
+        -v "$$OUT":/build/dist \
+        -e GIT_USER_EMAIL="buildkite@affirm.com" \
+        -e GIT_USER_NAME="buildkite" \
+        -e MAVEN_MIRROR_URL \
+        -e ARTIFACTORY_TOKEN \
+        -e ARTIFACTORY_BASE \
+        -e TARGET_REPO_PATH \
+        "$$IMAGE" "$${ARGS[@]}"
+
+      ls -lh "$$OUT"/*.tgz
+    timeout_in_minutes: 120
+    agents:
+      queue: default
