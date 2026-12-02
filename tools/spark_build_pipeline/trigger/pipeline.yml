@@ -1,0 +1,30 @@
+# Buildkite pipeline: [spark] Spark Package Build (Python or Kotlin), trigger variant (variant B).
+#
+# Flow: language -> language-specific parameters form -> trigger a child build whose title carries the language
+# and the parameters, e.g. "[KOTLIN] Spark 3.5.1 affirm.dev2". The child pipeline runs build-only steps and reads the
+# parameters from build metadata instead of asking again.
+#
+# Set the Buildkite pipeline's steps to:
+#   steps:
+#     - command: buildkite-agent pipeline upload tools/spark_build_pipeline/trigger/pipeline.yml
+
+steps:
+  - input: ":spark: Which Spark build?"
+    key: "language-select"
+    fields:
+      - select: "Language"
+        key: "language"
+        required: true
+        options:
+          - label: "Python (PySpark wheels)"
+            value: "python"
+          - label: "Kotlin (Spark package .tgz)"
+            value: "kotlin"
+
+  - wait
+
+  - label: ":arrow_right: Show the parameters form"
+    key: "select-form"
+    command: tools/spark_build_pipeline/trigger/select-form.sh
+    agents:
+      queue: default

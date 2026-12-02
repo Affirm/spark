@@ -1,0 +1,35 @@
+# Parameters form for the PySpark wheel build, then the step that triggers the child build.
+# Same fields as the live `[spark] PySpark Wheel Build` pipeline.
+
+steps:
+  - input: ":python: [PYTHON] PySpark Wheel Build Parameters"
+    key: "build-params"
+    fields:
+      - text: "Spark Version"
+        key: "spark-version"
+        hint: "Upstream Apache Spark version tag (e.g. 4.0.0)"
+        required: true
+      - text: "Affirm Version"
+        key: "affirm-version"
+        hint: "Affirm suffix (e.g. dev1, 1). Productive versions (integers) require a VERSIONS.md entry."
+        required: true
+      - text: "Apply Commit SHA"
+        key: "apply-commit"
+        hint: "Full 40-character SHA of the Affirm/spark commit containing all Affirm changes"
+        required: true
+      - text: "Base Image Override"
+        key: "base-image"
+        hint: "Optional. Docker base image for a different Python version. Leave empty for default (Python 3.9)."
+        required: false
+      - text: "Java Version"
+        key: "java-version"
+        hint: "Optional. Java major version as an integer (e.g. 17, 21). Leave empty for default (17)."
+        required: false
+
+  - wait
+
+  - label: ":python: Trigger the Python build"
+    key: "trigger-child"
+    command: tools/spark_build_pipeline/trigger/trigger-child.sh
+    agents:
+      queue: default
