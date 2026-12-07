@@ -88,9 +88,12 @@ steps:
 
       if [ "$$UPLOAD" = "yes" ]; then
         ARGS+=(--upload)
-        export ARTIFACTORY_TOKEN="$$(buildkite-agent secret get ARTIFACTORY_TOKEN)"
+        # ARTIFACTORY_USER / ARTIFACTORY_TOKEN come from the aws-sm plugin below. The builder uses the token as the
+        # password when ARTIFACTORY_USER is set (basic auth).
         echo "--- :package: Building the Spark package and uploading it"
       else
+        # Dry run: do not hand the credential to the builder container.
+        unset ARTIFACTORY_USER ARTIFACTORY_TOKEN
         echo "--- :package: Building the Spark package (dry run)"
       fi
       docker run --rm \
@@ -98,6 +101,7 @@ steps:
         -e GIT_USER_EMAIL="buildkite@affirm.com" \
         -e GIT_USER_NAME="buildkite" \
         -e MAVEN_MIRROR_URL \
+        -e ARTIFACTORY_USER \
         -e ARTIFACTORY_TOKEN \
         -e ARTIFACTORY_BASE \
         -e TARGET_REPO_PATH \
@@ -107,3 +111,14 @@ steps:
     timeout_in_minutes: 120
     agents:
       queue: default
+    plugins:
+      # Same service account the jvm core libs release uses (libs/jvm/.buildkite/master-pipeline.yaml).
+      # Upper-case names on purpose: the plugin does not preserve the case of the variable names.
+      - seek-oss/aws-sm#v2.4.1:
+          env:
+            ARTIFACTORY_USER:
+              json-key: ".BUILDKITE_ARTIFACTORY_USER"
+              secret-id: "buildkite/artifactory/maven-local-writer"
+            ARTIFACTORY_TOKEN:
+              json-key: ".BUILDKITE_ARTIFACTORY_PASSWORD"
+              secret-id: "buildkite/artifactory/maven-local-writer"
