@@ -42,7 +42,7 @@ echo "must-match versions in $JARS"
 check_jar spark   P0 'spark-core_2\.13-'                        "$SPARK_PIN"
 check_jar scala   P0 'scala-library-'                           "$SCALA_PIN"
 check_jar hadoop  P1 'hadoop-client-api-'                       "$HADOOP_PIN"
-check_jar iceberg P1 'iceberg-spark-runtime-[0-9.]+_2\.13-'     "$ICEBERG_PIN"
+check_jar iceberg P0 'iceberg-spark-runtime-[0-9.]+_2\.13-'     "$ICEBERG_PIN"
 
 if [ -f "$POM" ]; then
   echo "pom properties in $POM"
@@ -62,7 +62,7 @@ if [ -n "$MANIFEST" ] && [ "$fail" = 0 ]; then
     echo "spark=$SPARK_PIN  # P0"
     echo "scala=$SCALA_PIN  # P0"
     echo "hadoop=$HADOOP_PIN  # P1"
-    echo "iceberg=$ICEBERG_PIN  # P1"
+    echo "iceberg=$ICEBERG_PIN  # P0"
   } > "$MANIFEST"
   echo "  wrote $MANIFEST"
 fi
