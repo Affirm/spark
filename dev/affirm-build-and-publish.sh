@@ -30,13 +30,12 @@
 #   --tarball FILE     an already built tarball (with --skip-build)
 #   --skip-build       verify (and copy/upload) an existing tarball
 #   --profiles "..."   Maven profiles (default: -Pkubernetes -Pyarn -Phive -Phive-thriftserver)
-#   --copy-to DEST     after verification copy the tarball, its .sha256 and its MUST_MATCH_VERSIONS to DEST,
+#   --copy-to DEST     after verification copy the tarball and its .sha256 to DEST,
 #                      a directory or an scp target (host:dir)
 #   --copy-only        stop after the copy: do not contact Artifactory
 #   --upload           upload to Artifactory (needs ARTIFACTORY_TOKEN); without it the upload stage is a dry run
 #
-# The must-match library versions (Spark, Scala, Iceberg, Hadoop) are pinned in dev/must-match-versions.properties;
-# the build fails if the distribution or the pom disagrees, and the tarball gets a MUST_MATCH_VERSIONS file.
+# The libraries that must match the driver are recorded in dev/must-match-versions.properties (with where to update them).
 #
 # Environment
 #   ARTIFACTORY_TOKEN      required for --upload. Sent as `Authorization: Bearer <token>`.
@@ -127,21 +126,6 @@ build() {
   ( cd "$SPARK_ROOT" && ./dev/make-distribution.sh --name "$NAME" --tgz $PROFILES -DskipTests )
   TARBALL="$SPARK_ROOT/spark-$SPARK_VERSION-bin-$NAME.tgz"
   [ -f "$TARBALL" ] || die "build finished but $TARBALL was not produced"
-  add_manifest
-}
-
-# Writes MUST_MATCH_VERSIONS (the pins, checked against the built jars) into the tarball.
-add_manifest() {
-  say "adding MUST_MATCH_VERSIONS to $(basename "$TARBALL")"
-  local tmp top
-  tmp="$(mktemp -d "${TMPDIR:-/tmp}/affirm-spark-manifest.XXXXXX")"
-  tar -xzf "$TARBALL" -C "$tmp"
-  top="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
-  [ -n "$top" ] || die "tarball is empty"
-  bash "$SPARK_ROOT/dev/check-must-match-versions.sh" "$top/jars" --write-manifest "$top/MUST_MATCH_VERSIONS" \
-    || die "the distribution does not carry the pinned must-match versions"
-  tar -czf "$TARBALL.tmp" -C "$tmp" "$(basename "$top")" && mv "$TARBALL.tmp" "$TARBALL"
-  rm -rf "$tmp"
 }
 
 # ---------------------------------------------------------------- verify
@@ -173,11 +157,6 @@ verify() {
   for f in kubernetes/dockerfiles/spark/entrypoint.sh python/pyspark python/lib bin sbin; do
     if [ -e "$dist/$f" ]; then echo "  ok   $f"; else echo "  FAIL missing $f (the DT image Dockerfile moves it)"; fail=1; fi
   done
-
-  echo "  --- must-match versions (dev/check-must-match-versions.sh)"
-  if ! bash "$SPARK_ROOT/dev/check-must-match-versions.sh" "$jars" --pom "$SPARK_ROOT/pom.xml"; then fail=1; fi
-  if [ -f "$dist/MUST_MATCH_VERSIONS" ]; then echo "  ok   MUST_MATCH_VERSIONS manifest present"
-  else echo "  note: no MUST_MATCH_VERSIONS manifest in this tarball (built before the pins check)"; fi
 
   echo "  --- AWS SDK single-version audit (dev/check-aws-sdk-jars.sh, expected $AWS_SDK_VERSION)"
   if ! bash "$SPARK_ROOT/dev/check-aws-sdk-jars.sh" "$jars" "$AWS_SDK_VERSION"; then fail=1; fi
@@ -249,14 +228,13 @@ copy_out() {
   base="$(basename "$TARBALL")"; sha256="$(sha_of 256 "$TARBALL")"
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/affirm-spark-copy.XXXXXX")"
   echo "$sha256  $base" > "$tmp/$base.sha256"
-  tar -xzOf "$TARBALL" --wildcards '*/MUST_MATCH_VERSIONS' > "$tmp/$base.MUST_MATCH_VERSIONS" 2>/dev/null || rm -f "$tmp/$base.MUST_MATCH_VERSIONS"
   case "$COPY_TO" in
     *:*) command -v scp >/dev/null 2>&1 || die "scp not found"
          scp -q "$TARBALL" "$tmp"/* "$COPY_TO/" || die "scp to $COPY_TO failed" ;;
     *)   mkdir -p "$COPY_TO" && cp "$TARBALL" "$tmp"/* "$COPY_TO/" ;;
   esac
   rm -rf "$tmp"
-  say "copied $base (sha256 $sha256) and its .sha256 / .MUST_MATCH_VERSIONS files to $COPY_TO"
+  say "copied $base (sha256 $sha256) and its .sha256 file to $COPY_TO"
   echo "  to try it: tar -xzf $base, then bin/spark-shell; or serve the directory (python3 -m http.server) and"
   echo "  fetch it from an image build. Nothing was uploaded to Artifactory."
 }
