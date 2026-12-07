@@ -147,10 +147,10 @@
         1.10.x  -> 2.33.0
         (consult iceberg release notes for other versions; the audit script verifies empirically)
     -->
-    <!-- Must match the driver (dev/must-match-versions.properties, checked by dev/check-must-match-versions.sh) -->
+    <!-- Must match the driver: see dev/must-match-versions.properties for where to update it -->
     <iceberg.version>1.10.1</iceberg.version>
     <!-- make sure to update IsolatedClientLoader whenever this version is changed -->
-    <!-- Must match the driver (dev/must-match-versions.properties, checked by dev/check-must-match-versions.sh) -->
+    <!-- Must match the driver: see dev/must-match-versions.properties for where to update it -->
     <hadoop.version>3.4.1</hadoop.version>
     <!-- SPARK-41247: When updating `protobuf.version`, also need to update `protoVersion` in `SparkBuild.scala` -->
     <protobuf.version>4.29.3</protobuf.version>
@@ -198,7 +198,7 @@
     <!-- managed up from 3.2.1 for SPARK-11652 -->
     <commons.collections.version>3.2.2</commons.collections.version>
     <commons.collections4.version>4.4</commons.collections4.version>
-    <!-- Must match the driver (dev/must-match-versions.properties, checked by dev/check-must-match-versions.sh) -->
+    <!-- Must match the driver: see dev/must-match-versions.properties for where to update it -->
     <scala.version>2.13.16</scala.version>
     <scala.binary.version>2.13</scala.binary.version>
     <scalatest-maven-plugin.version>2.2.0</scalatest-maven-plugin.version>
