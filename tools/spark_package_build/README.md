@@ -5,8 +5,6 @@ Builds the custom Spark binary (`spark-<ver>-bin-hadoop3-affirm.<N>.tgz`) that K
 and optionally publishes it to Artifactory (location set by the pipeline). Modeled on `tools/pyspark_build/`
 (branch `pyspark-build-tool`), which does the same for PySpark wheels.
 
-> POC. Status and findings: Notion page "kotlin spark pipeline effort".
-
 ## Flow
 
 ```
