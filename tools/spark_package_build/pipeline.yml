@@ -88,12 +88,16 @@ steps:
 
       if [ "$$UPLOAD" = "yes" ]; then
         ARGS+=(--upload)
-        # ARTIFACTORY_USER / ARTIFACTORY_TOKEN come from the aws-sm plugin below. The builder uses the token as the
-        # password when ARTIFACTORY_USER is set (basic auth).
+        # Short-lived Artifactory access token from a Buildkite OIDC token (CI platform's pattern, CICD-3391). It is
+        # requested here on the agent (the builder image has no buildkite-agent) and sent by the builder as a bearer
+        # token, because ARTIFACTORY_USER is unset. Plain assignment so a failure stops the step under set -e.
+        echo "--- :key: Requesting an Artifactory token through OIDC"
+        source tools/spark_package_build/artifactory-oidc-token.sh
+        ARTIFACTORY_TOKEN="$$(fetch_artifactory_token_oidc)"
+        export ARTIFACTORY_TOKEN
         echo "--- :package: Building the Spark package and uploading it"
       else
-        # Dry run: do not hand the credential to the builder container.
-        unset ARTIFACTORY_USER ARTIFACTORY_TOKEN
+        # Dry run: no credential is requested or handed to the builder container.
         echo "--- :package: Building the Spark package (dry run)"
       fi
       docker run --rm \
@@ -101,7 +105,6 @@ steps:
         -e GIT_USER_EMAIL="buildkite@affirm.com" \
         -e GIT_USER_NAME="buildkite" \
         -e MAVEN_MIRROR_URL \
-        -e ARTIFACTORY_USER \
         -e ARTIFACTORY_TOKEN \
         -e ARTIFACTORY_BASE \
         -e TARGET_REPO_PATH \
@@ -111,14 +114,3 @@ steps:
     timeout_in_minutes: 120
     agents:
       queue: default
-    plugins:
-      # Same service account the jvm core libs release uses (libs/jvm/.buildkite/master-pipeline.yaml).
-      # Upper-case names on purpose: the plugin does not preserve the case of the variable names.
-      - seek-oss/aws-sm#v2.4.1:
-          env:
-            ARTIFACTORY_USER:
-              json-key: ".BUILDKITE_ARTIFACTORY_USER"
-              secret-id: "buildkite/artifactory/maven-local-writer"
-            ARTIFACTORY_TOKEN:
-              json-key: ".BUILDKITE_ARTIFACTORY_PASSWORD"
-              secret-id: "buildkite/artifactory/maven-local-writer"

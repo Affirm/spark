@@ -56,8 +56,8 @@ Java: 8 for Spark 3.5.x (a Java 11 build produced `InvalidClassException: Serial
 
 The pipeline is titled `[KOTLIN] Spark Package Build`. A reference copy of its steps is in `pipeline.yml` (this
 folder). It builds this folder's image, runs it with the inputs, and injects the secrets and the Artifactory and Maven
-mirror URLs as environment variables. The Artifactory credential comes from AWS Secrets Manager (`buildkite/artifactory/maven-local-writer`) through the
-`aws-sm` plugin, never from the file. Each build sets the metadata key
+mirror URLs as environment variables. With upload on, the step requests a short-lived Artifactory token by exchanging a Buildkite OIDC token
+(`artifactory-oidc-token.sh`); no stored credential is involved. Each build sets the metadata key
 `language=kotlin` and an annotation, so Kotlin builds can be told apart from PySpark ones. To make the pipeline read
 the file, set its steps to `buildkite-agent pipeline upload tools/spark_package_build/pipeline.yml`.
 
