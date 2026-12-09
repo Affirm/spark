@@ -2828,8 +2828,10 @@
               <arg>-Wunused:imports</arg>
               <arg>-Wconf:cat=scaladoc:wv</arg>
               <arg>-Wconf:msg=^(?=.*?method|value|type|object|trait|inheritance)(?=.*?deprecated)(?=.*?since 2.13).+$:e</arg>
-              <!-- Scala 2.13.17/18 deprecations (e.g. ScalaRunTime.productHash in TreeNode) must not fail the build. TODO: narrow to the actual sites. -->
-              <arg>-Wconf:msg=^(?=.*?deprecated)(?=.*?since 2\.13\.1[78]).+$:w</arg>
+              <!-- Scala 2.13.17 deprecated MurmurHash3.productHash (used by TreeNode.hashCode); caseClassHash is not in 2.13.16, which
+                   Spark still supports. Must come after the error rule above: later -Wconf options take precedence (verified on a Thor build). Remove when Spark moves
+                   TreeNode to caseClassHash. -->
+              <arg>-Wconf:msg=method productHash in object MurmurHash3 is deprecated:w</arg>
               <arg>-Wconf:msg=^(?=.*?Widening conversion from)(?=.*?is deprecated because it loses precision).+$:e</arg>
               <!-- SPARK-45610 Convert "Auto-application to `()` is deprecated" to compile error, as it will become a compile error in Scala 3. -->
               <arg>-Wconf:cat=deprecation&amp;msg=Auto-application to \`\(\)\` is deprecated:e</arg>
