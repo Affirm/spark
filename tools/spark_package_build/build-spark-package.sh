@@ -28,11 +28,15 @@ Required:
 Optional:
   --mvn-flags "FLAGS"    Maven profiles/flags (default depends on the Spark major version)
   --output-dir DIR       Where to write the .tgz (default: /build/dist)
+  --scala-version VER    Repack: after the build, replace scala-library, scala-reflect and scala-compiler in jars/
+                         with 2.13.VER's from Maven (sha1 verified, nothing recompiled). The package is then named
+                         spark-<VER>-bin-hadoop3-affirm.<suffix>.scala<SCALA>.tgz. Spark 4.x only.
   --upload               Upload to Artifactory (needs ARTIFACTORY_TOKEN, optionally ARTIFACTORY_USER)
 
 Environment:
   GIT_USER_EMAIL, GIT_USER_NAME   required (git identity inside the container)
   MAVEN_MIRROR_URL                optional; Maven mirror for all downloads (without it Maven uses Maven Central directly)
+  SCALA_MAVEN_BASE                optional; where --scala-version fetches jars (default: MAVEN_MIRROR_URL, else Maven Central)
   ARTIFACTORY_BASE                with --upload: Artifactory base URL (set by the pipeline)
   TARGET_REPO_PATH                with --upload: repository path the package is published under (set by the pipeline)
   GITHUB_TOKEN                    optional, GitHub access via GIT_ASKPASS (never in URLs or arguments)
@@ -49,6 +53,7 @@ while [[ $# -gt 0 ]]; do
         --commit)          COMMIT="$2"; shift 2 ;;
         --mvn-flags)       MVN_FLAGS="$2"; shift 2 ;;
         --output-dir)      OUTPUT_DIR="$2"; shift 2 ;;
+        --scala-version)   SCALA_VERSION="$2"; shift 2 ;;
         --upload)          UPLOAD="true"; shift ;;
         -h|--help)         usage ;;
         *) echo "Unknown option: $1"; usage ;;
@@ -64,8 +69,18 @@ if [[ ! "${COMMIT}" =~ ^[0-9a-fA-F]{40}$ ]]; then
     exit 1
 fi
 
+SCALA_VERSION="${SCALA_VERSION:-}"
+SCALA_MAVEN_BASE="${SCALA_MAVEN_BASE:-${MAVEN_MIRROR_URL:-https://repo1.maven.org/maven2}}"
+if [[ -n "${SCALA_VERSION}" && ! "${SCALA_VERSION}" =~ ^2\.13\.[0-9]+$ ]]; then
+    echo "ERROR: --scala-version must look like 2.13.N (got: ${SCALA_VERSION})"
+    exit 1
+fi
 NAME="hadoop3-affirm.${AFFIRM_VERSION}"
-PACKAGE="spark-${SPARK_VERSION}-bin-${NAME}.tgz"
+BUILT_PACKAGE="spark-${SPARK_VERSION}-bin-${NAME}.tgz"   # what make-distribution produces
+PACKAGE="${BUILT_PACKAGE}"                               # what is published
+if [[ -n "${SCALA_VERSION}" ]]; then
+    PACKAGE="spark-${SPARK_VERSION}-bin-${NAME}.scala${SCALA_VERSION}.tgz"
+fi
 TARGET_URL="${ARTIFACTORY_BASE}/${TARGET_REPO_PATH}/${PACKAGE}"
 
 # Default flags per Spark major version (3.5.1: flags of the existing affirm.2 build).
@@ -168,10 +183,54 @@ fi
 
 # --- Phase 3: collect the package ---
 mkdir -p "${OUTPUT_DIR}"
-if [[ ! -f "${PACKAGE}" ]]; then
-    echo "ERROR: expected ${PACKAGE} was not produced. Found:"
+if [[ ! -f "${BUILT_PACKAGE}" ]]; then
+    echo "ERROR: expected ${BUILT_PACKAGE} was not produced. Found:"
     ls -l spark-*.tgz 2>/dev/null || true
     exit 3
+fi
+
+# --- Phase 3b: repack Scala (only with --scala-version; no recompilation) ---
+if [[ -n "${SCALA_VERSION}" ]]; then
+    echo "=== Phase 3b: repack with Scala ${SCALA_VERSION} ==="
+    REPACK_DIR=$(mktemp -d)
+    mkdir "${REPACK_DIR}/x" "${REPACK_DIR}/dl"
+    tar -xzf "${BUILT_PACKAGE}" -C "${REPACK_DIR}/x"
+    DIST=$(find "${REPACK_DIR}/x" -mindepth 1 -maxdepth 1 -type d | head -1)
+    [[ -n "${DIST}" ]] || { echo "ERROR: ${BUILT_PACKAGE} is empty"; exit 6; }
+    for ART in scala-library scala-reflect scala-compiler; do
+        OLD=$(ls "${DIST}/jars/${ART}"-2.13.*.jar 2>/dev/null || true)
+        if [[ $(printf '%s\n' "${OLD}" | grep -c .) != 1 ]]; then
+            echo "ERROR: expected exactly one jars/${ART}-2.13.*.jar, found: ${OLD:-none}"
+            exit 6
+        fi
+        JAR="${ART}-${SCALA_VERSION}.jar"
+        BASE_URL="${SCALA_MAVEN_BASE}/org/scala-lang/${ART}/${SCALA_VERSION}/${JAR}"
+        curl -sS --fail -L -o "${REPACK_DIR}/dl/${JAR}" "${BASE_URL}" \
+            || { echo "ERROR: could not download ${BASE_URL}"; exit 6; }
+        curl -sS --fail -L -o "${REPACK_DIR}/dl/${JAR}.sha1" "${BASE_URL}.sha1" \
+            || { echo "ERROR: could not download ${BASE_URL}.sha1"; exit 6; }
+        WANT=$(cut -d' ' -f1 < "${REPACK_DIR}/dl/${JAR}.sha1" | tr -d '[:space:]')
+        GOT=$(sha1sum "${REPACK_DIR}/dl/${JAR}" | cut -d' ' -f1)
+        if [[ "${WANT}" != "${GOT}" ]]; then
+            echo "ERROR: sha1 mismatch for ${JAR}: expected ${WANT}, got ${GOT}"
+            exit 6
+        fi
+        rm -f "${OLD}"
+        cp "${REPACK_DIR}/dl/${JAR}" "${DIST}/jars/${JAR}"
+        echo "  $(basename "${OLD}") -> ${JAR} (sha1 ${GOT})"
+    done
+    if (( $(ls "${DIST}"/jars/scala-library-*.jar "${DIST}"/jars/scala-reflect-*.jar "${DIST}"/jars/scala-compiler-*.jar | wc -l) != 3 )); then
+        echo "ERROR: stale Scala jars remain after the repack"
+        exit 6
+    fi
+    cat > "${DIST}/jars/REPACKED-SCALA.txt" <<NOTE
+This is NOT a stock Apache Spark build. Spark ${SPARK_VERSION} (commit ${COMMIT}) was compiled against the
+Scala in its pom.xml; scala-library, scala-reflect and scala-compiler were replaced with ${SCALA_VERSION}
+(sha1-verified from ${SCALA_MAVEN_BASE}) by tools/spark_package_build --scala-version. Nothing was recompiled.
+NOTE
+    tar -czf "${PACKAGE}" -C "${REPACK_DIR}/x" "$(basename "${DIST}")"
+    rm -rf "${REPACK_DIR}"
+    echo "OK: repacked as ${PACKAGE}"
 fi
 cp "${PACKAGE}" "${OUTPUT_DIR}/"
 LOCAL_SHA=$(sha256sum "${OUTPUT_DIR}/${PACKAGE}" | cut -d' ' -f1)

@@ -37,6 +37,7 @@ overwriting probably needs the same permission. Use a new `--affirm-version` for
 | `--commit` | yes | Full SHA in Affirm/spark, checked out as-is (not applied as a diff). |
 | `--mvn-flags` | no | Default 3.x: `-Denforcer.skip -Pmesos -Pkubernetes -Pscala-2.12 -Phadoop-3 -Phive -Phive-thriftserver` (flags of `affirm.2`). Default 4.x: `-Pkubernetes -Phadoop-3 -Phive-thriftserver`. |
 | `--output-dir` | no | Default `/build/dist`. |
+| `--scala-version` | no | Repack (Spark 4.x): replace `scala-library`, `scala-reflect`, `scala-compiler` in `jars/` with this 2.13.N (sha1-verified from `SCALA_MAVEN_BASE`, default `MAVEN_MIRROR_URL`, else Maven Central), no recompilation. Published as `spark-<ver>-bin-hadoop3-affirm.<suffix>.scala<N>.tgz` with `jars/REPACKED-SCALA.txt`. Not a stock build; the Scala version is fixed in the tarball. |
 | `--upload` | no | Publish. Without it the script only builds. |
 
 Java: 8 for Spark 3.5.x (a Java 11 build produced `InvalidClassException: SerializableBuffer` at runtime), 21 for Spark 4.x.
