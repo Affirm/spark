@@ -2810,8 +2810,11 @@
           <configuration>
             <scalaVersion>${scala.version}</scalaVersion>
             <checkMultipleScalaVersions>true</checkMultipleScalaVersions>
-            <!-- Scala 2.13.18: the check reports a Scala 2.13.13 library (semanticdb-shared, in the Spark Connect REPL dependencies; source not yet traced). TODO: exclude that instead of disabling the check. -->
-            <failOnMultipleScalaVersions>false</failOnMultipleScalaVersions>
+            <!-- Scala 2.13.18: compare only major.minor (2.13). Ammonite 3.0.8 brings org.scalameta:semanticdb-shared (and an unmanaged
+                 org.scala-lang:scalap) built for Scala 2.13.13, which the exact-patch check rejects. Spark's dependencyManagement already
+                 forces one scala-library; all jars stay (Thor, 2026-12-09: guard passes, 47 connect-repl jars, REPL smoke test OK). -->
+            <scalaCompatVersion>${scala.binary.version}</scalaCompatVersion>
+            <failOnMultipleScalaVersions>true</failOnMultipleScalaVersions>
             <recompileMode>incremental</recompileMode>
             <args>
               <arg>-unchecked</arg>
