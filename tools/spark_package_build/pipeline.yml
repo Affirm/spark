@@ -1,0 +1,122 @@
+# Buildkite pipeline: [KOTLIN] Spark Package Build
+#
+# Builds spark-<ver>-bin-hadoop3-affirm.<N>[.scala<S>].tgz (the `spark_package` that Kotlin/JVM DTs download) from a commit of
+# Affirm/spark and optionally publishes it to Artifactory. Builder: tools/spark_package_build/.
+#
+# Reference copy of the pipeline definition. To use it, set the Buildkite pipeline's steps to:
+#   steps:
+#     - command: buildkite-agent pipeline upload tools/spark_package_build/pipeline.yml
+# `$$` is Buildkite's escape for a literal `$` in uploaded pipeline YAML.
+
+env:
+  ARTIFACTORY_BASE: "https://affirmprod.jfrog.io/artifactory"
+  TARGET_REPO_PATH: "generic-local/affirm-spark"
+  MAVEN_MIRROR_URL: "https://maven-release.affirm-build.com/artifactory/libs-release/"
+
+steps:
+  - input: ":kotlin: [KOTLIN] Spark Package Build Parameters"
+    key: "build-params"
+    fields:
+      - text: "Spark Version"
+        key: "spark-version"
+        hint: "Upstream Apache Spark version (e.g. 3.5.1). The commit must descend from tag v<version>."
+        required: true
+      - text: "Affirm Version"
+        key: "affirm-version"
+        hint: "Suffix of spark-<version>-bin-hadoop3-affirm.<suffix>.tgz (e.g. dev2, 6). Published names are permanent."
+        required: true
+      - text: "Commit SHA"
+        key: "commit"
+        hint: "Full SHA of the Affirm/spark commit to build, checked out as-is"
+        required: true
+      - select: "Upload to Artifactory?"
+        key: "upload"
+        default: "no"
+        required: true
+        options:
+          - label: "No, dry run (build only)"
+            value: "no"
+          - label: "Yes, publish"
+            value: "yes"
+      - text: "Java Version"
+        key: "java-version"
+        hint: "Optional. Default: 8 for Spark 3.x, 21 for Spark 4.x."
+        required: false
+      - text: "Scala Version"
+        key: "scala-version"
+        hint: "Optional, Spark 4.x only. Exact Scala 2.13.N to repack into the tarball (e.g. 2.13.18); the name gets a .scala<N> suffix."
+        required: false
+      - text: "Maven Flags Override"
+        key: "mvn-flags"
+        hint: "Optional. Default depends on the Spark major version."
+        required: false
+
+  - wait
+
+  - label: ":kotlin: [KOTLIN] Build Spark package (and upload if selected)"
+    key: "build-and-upload"
+    command: |
+      set -euo pipefail
+
+      SPARK_VERSION=$$(buildkite-agent meta-data get "spark-version")
+      AFFIRM_VERSION=$$(buildkite-agent meta-data get "affirm-version")
+      COMMIT=$$(buildkite-agent meta-data get "commit")
+      UPLOAD=$$(buildkite-agent meta-data get "upload")
+      JAVA_VERSION=$$(buildkite-agent meta-data get "java-version" --default "")
+      SCALA_VERSION=$$(buildkite-agent meta-data get "scala-version" --default "")
+      MVN_FLAGS=$$(buildkite-agent meta-data get "mvn-flags" --default "")
+
+      # Tag the build so Python and Kotlin builds can be told apart.
+      buildkite-agent meta-data set "language" "kotlin"
+      buildkite-agent annotate --style info --context "build-info" \
+        "**[KOTLIN]** Spark $$SPARK_VERSION affirm.$$AFFIRM_VERSION from \`$${COMMIT:0:12}\` (upload: $$UPLOAD$${SCALA_VERSION:+, scala $$SCALA_VERSION})"
+
+      if [ -z "$$JAVA_VERSION" ]; then
+        case "$$SPARK_VERSION" in
+          3.*) JAVA_VERSION=8 ;;
+          4.*) JAVA_VERSION=21 ;;
+          *) echo "No default Java for Spark $$SPARK_VERSION; set Java Version"; exit 1 ;;
+        esac
+      fi
+
+      IMAGE="spark-package-builder:$$BUILDKITE_BUILD_ID"
+      OUT="/tmp/spark-package-$$BUILDKITE_BUILD_ID"
+      mkdir -p "$$OUT"
+      cleanup() { docker run --rm -v "$$OUT":/build/dist --entrypoint sh "$$IMAGE" -c 'rm -rf /build/dist/*' || true; rm -rf "$$OUT" || true; docker rmi "$$IMAGE" || true; }
+      trap cleanup EXIT
+
+      echo "--- :docker: Building builder image (Java $$JAVA_VERSION)"
+      docker build --build-arg JAVA_VERSION="$$JAVA_VERSION" -t "$$IMAGE" tools/spark_package_build/
+
+      ARGS=(--spark-version "$$SPARK_VERSION" --affirm-version "$$AFFIRM_VERSION" --commit "$$COMMIT")
+      if [ -n "$$MVN_FLAGS" ]; then ARGS+=(--mvn-flags "$$MVN_FLAGS"); fi
+      if [ -n "$$SCALA_VERSION" ]; then ARGS+=(--scala-version "$$SCALA_VERSION"); fi
+
+      if [ "$$UPLOAD" = "yes" ]; then
+        ARGS+=(--upload)
+        # Short-lived Artifactory access token from a Buildkite OIDC token (CI platform's pattern, CICD-3391). It is
+        # requested here on the agent (the builder image has no buildkite-agent) and sent by the builder as a bearer
+        # token, because ARTIFACTORY_USER is unset. Plain assignment so a failure stops the step under set -e.
+        echo "--- :key: Requesting an Artifactory token through OIDC"
+        source tools/spark_package_build/artifactory-oidc-token.sh
+        ARTIFACTORY_TOKEN="$$(fetch_artifactory_token_oidc)"
+        export ARTIFACTORY_TOKEN
+        echo "--- :package: Building the Spark package and uploading it"
+      else
+        # Dry run: no credential is requested or handed to the builder container.
+        echo "--- :package: Building the Spark package (dry run)"
+      fi
+      docker run --rm \
+        -v "$$OUT":/build/dist \
+        -e GIT_USER_EMAIL="buildkite@affirm.com" \
+        -e GIT_USER_NAME="buildkite" \
+        -e MAVEN_MIRROR_URL \
+        -e ARTIFACTORY_TOKEN \
+        -e ARTIFACTORY_BASE \
+        -e TARGET_REPO_PATH \
+        "$$IMAGE" "$${ARGS[@]}"
+
+      ls -lh "$$OUT"/*.tgz
+    timeout_in_minutes: 120
+    agents:
+      queue: default

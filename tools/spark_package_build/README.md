@@ -5,8 +5,6 @@ Builds the custom Spark binary (`spark-<ver>-bin-hadoop3-affirm.<N>.tgz`) that K
 and optionally publishes it to Artifactory (location set by the pipeline). Modeled on `tools/pyspark_build/`
 (branch `pyspark-build-tool`), which does the same for PySpark wheels.
 
-> POC. Status and findings: Notion page "kotlin spark pipeline effort".
-
 ## Flow
 
 ```
@@ -37,6 +35,7 @@ overwriting probably needs the same permission. Use a new `--affirm-version` for
 | `--commit` | yes | Full SHA in Affirm/spark, checked out as-is (not applied as a diff). |
 | `--mvn-flags` | no | Default 3.x: `-Denforcer.skip -Pmesos -Pkubernetes -Pscala-2.12 -Phadoop-3 -Phive -Phive-thriftserver` (flags of `affirm.2`). Default 4.x: `-Pkubernetes -Phadoop-3 -Phive-thriftserver`. |
 | `--output-dir` | no | Default `/build/dist`. |
+| `--scala-version` | no | Repack (Spark 4.x): replace `scala-library`, `scala-reflect`, `scala-compiler` in `jars/` with this 2.13.N (sha1-verified from `SCALA_MAVEN_BASE`, default `MAVEN_MIRROR_URL`, else Maven Central), no recompilation. Published as `spark-<ver>-bin-hadoop3-affirm.<suffix>.scala<N>.tgz` with `jars/REPACKED-SCALA.txt`. Not a stock build; the Scala version is fixed in the tarball. |
 | `--upload` | no | Publish. Without it the script only builds. |
 
 Java: 8 for Spark 3.5.x (a Java 11 build produced `InvalidClassException: SerializableBuffer` at runtime), 21 for Spark 4.x.
@@ -54,9 +53,12 @@ Java: 8 for Spark 3.5.x (a Java 11 build produced `InvalidClassException: Serial
 
 ## Buildkite (the normal way)
 
-The steps, input fields and secrets live in the Buildkite pipeline settings, not in this repo (same as the PySpark
-pipeline). The pipeline builds this folder's image, runs it with the three inputs, and injects the secrets and the
-Artifactory and Maven mirror URLs as environment variables. Pipeline setup notes are kept internally.
+The pipeline is titled `[KOTLIN] Spark Package Build`. A reference copy of its steps is in `pipeline.yml` (this
+folder). It builds this folder's image, runs it with the inputs, and injects the secrets and the Artifactory and Maven
+mirror URLs as environment variables. With upload on, the step requests a short-lived Artifactory token by exchanging a Buildkite OIDC token
+(`artifactory-oidc-token.sh`); no stored credential is involved. Each build sets the metadata key
+`language=kotlin` and an annotation, so Kotlin builds can be told apart from PySpark ones. To make the pipeline read
+the file, set its steps to `buildkite-agent pipeline upload tools/spark_package_build/pipeline.yml`.
 
 ## Run the image by hand (debugging, or before the pipeline exists)
 
