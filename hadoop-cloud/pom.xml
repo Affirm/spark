@@ -99,8 +99,7 @@
           the BOM didn't take effect at build time (unstaged-pom case during incremental
           builds is one suspect), or the assembly's copy-dependencies plugin pulled the
           transitive bundle independently of the resolved dependency tree. Either way,
-          excluding it at the source removes the ambiguity. See PYSPARK_PY312_ISSUE.md /
-          BATCH-4042.
+          excluding it at the source removes the ambiguity. See BATCH-3905.
         -->
         <exclusion>
           <groupId>software.amazon.awssdk</groupId>

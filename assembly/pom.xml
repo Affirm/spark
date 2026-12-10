@@ -188,7 +188,7 @@
           Defense in depth: iceberg-spark-runtime's transitive graph can pull in
           software.amazon.awssdk:bundle at the version Iceberg was built against.
           Exclude it so the only bundle that lands in pyspark/jars/ is the one our
-          own iceberg-aws-bundle (declared below) embeds. See BATCH-4042.
+          own iceberg-aws-bundle (declared below) embeds. See BATCH-3905.
         -->
         <exclusion>
           <groupId>software.amazon.awssdk</groupId>
@@ -212,7 +212,7 @@
         `NoClassDefFoundError: software/amazon/awssdk/transfer/s3/model/ObjectTransfer`.
       - iceberg-aws-bundle-1.10.1 bundles a subset of AWS SDK v2 modules (s3, regions,
         auth, etc.) but does NOT include the s3-transfer-manager module.
-      - hadoop-aws's transitive bundle:2.24.6 is excluded everywhere as part of BATCH-4042
+      - hadoop-aws's transitive bundle:2.24.6 is excluded everywhere as part of BATCH-3905
         because it caused a multi-version classpath bug. With it gone, nothing else
         contributes a bundle uber-jar to the wheel — including the s3-transfer-manager
         classes that Hadoop's S3A connector requires.
@@ -224,7 +224,7 @@
       The empty `<exclusions>` block ensures we get only the uber-jar bytes itself with
       no extra transitive deps (matching the pattern hadoop-cloud uses).
 
-      See PYSPARK_PY312_ISSUE.md / BATCH-4042.
+      See BATCH-3905.
     -->
     <dependency>
       <groupId>software.amazon.awssdk</groupId>
@@ -239,7 +239,7 @@
     </dependency>
 
     <!--
-      INC-6440 / BATCH-4042: bundle spark-hadoop-cloud into the distribution by default so
+      INC-6440 / BATCH-3905: bundle spark-hadoop-cloud into the distribution by default so
       the S3A magic committer classes (org.apache.spark.internal.io.cloud.
       PathOutputCommitProtocol / BindingParquetOutputCommitter) are always on the
       pyspark/jars/ classpath. Moved here from the (now no-op) hadoop-cloud profile below
@@ -247,8 +247,8 @@
 
       The software.amazon.awssdk:bundle exclusion is defense in depth: spark-hadoop-cloud pulls
       hadoop-aws transitively, which would otherwise drag bundle:2.24.6 back into the wheel (the exact
-      multi-version classpath bug from BATCH-4042). The single clean bundle:${aws.java.sdk.v2.version}
-      declared above remains the only AWS SDK uber-jar. See PYSPARK_PY312_ISSUE.md / BATCH-4042.
+      multi-version classpath bug from BATCH-3905). The single clean bundle:${aws.java.sdk.v2.version}
+      declared above remains the only AWS SDK uber-jar. See BATCH-3905.
     -->
     <dependency>
       <groupId>org.apache.spark</groupId>
@@ -485,7 +485,7 @@
     </profile>
 
     <!--
-      INC-6440 / BATCH-4042: spark-hadoop-cloud (and its jetty-util redeclare) are now in
+      INC-6440 / BATCH-3905: spark-hadoop-cloud (and its jetty-util redeclare) are now in
       the main <dependencies> above so they are always bundled into the distribution
       without -Phadoop-cloud. This profile is retained as a no-op for backward
       compatibility with build invocations that still pass -Phadoop-cloud.

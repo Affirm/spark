@@ -108,7 +108,7 @@
     <module>connector/kafka-0-10-sql</module>
     <module>connector/avro</module>
     <module>connector/protobuf</module>
-    <!-- INC-6440 / BATCH-4042: build hadoop-cloud by default so spark-hadoop-cloud
+    <!-- INC-6440 / BATCH-3905: build hadoop-cloud by default so spark-hadoop-cloud
          (org.apache.spark.internal.io.cloud.PathOutputCommitProtocol /
          BindingParquetOutputCommitter, required by the S3A magic committer) is always
          available without needing -Phadoop-cloud, which is not threaded through every
@@ -137,15 +137,15 @@
       pyspark wheel will ship two copies of the AWS SDK at different versions and the JVM will
       load each class from whichever JAR is alphabetically first on the classpath — which can
       mix AWS SDK 2.X with hadoop-aws bytecode compiled against 2.Y, producing NoSuchMethodError
-      at runtime (see PYSPARK_PY312_ISSUE.md / BATCH-4042).
+      at runtime (see BATCH-3905).
 
       Whenever you bump one of these two properties, you MUST also bump the other so they stay
-      in lockstep. The build-time audit at dev/check-aws-sdk-jars.sh enforces this by inspecting
-      the AWS SDK version embedded inside iceberg-aws-bundle and failing the build on mismatch.
+      in lockstep. The all-the-things side checks the jars that ship (a single AWS SDK v2 version,
+      equal to the one embedded in iceberg-aws-bundle).
 
       iceberg-aws-bundle version -> embedded AWS SDK v2 version
         1.10.x  -> 2.33.0
-        (consult iceberg release notes for other versions; the audit script verifies empirically)
+        (consult iceberg release notes for other versions)
     -->
     <!-- Must match the driver: see dev/must-match-versions.properties for where to update it -->
     <iceberg.version>1.10.1</iceberg.version>
@@ -484,7 +484,7 @@
         version. Without this, Maven's nearest-wins rule combined with directly-declared
         modular AWS SDK deps (e.g. url-connection-client) could leave transitive AWS SDK
         artifacts at older versions and produce a multi-version classpath at runtime —
-        the root cause of BATCH-4042 / PYSPARK_PY312_ISSUE.md.
+        the root cause of BATCH-3905.
 
         Note: the AWS SDK v2 BOM does NOT include `software.amazon.awssdk:bundle`
         (the uber-jar) in its managed list — empirically verified in dev17 build,
@@ -507,7 +507,7 @@
         no module directly declares bundle. Forcing the version here in
         dependencyManagement is the simplest belt-and-suspenders fix and applies to
         every child module regardless of which dep brings bundle transitively.
-        See BATCH-4042.
+        See BATCH-3905.
       -->
       <dependency>
         <groupId>software.amazon.awssdk</groupId>
@@ -3495,7 +3495,7 @@
       </modules>
     </profile>
 
-    <!-- INC-6440 / BATCH-4042: the hadoop-cloud module is now built by default (see
+    <!-- INC-6440 / BATCH-3905: the hadoop-cloud module is now built by default (see
          <modules> near the top of this pom). This profile is retained as a no-op so
          existing invocations that still pass -Phadoop-cloud continue to resolve. -->
     <profile>
